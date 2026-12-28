@@ -72,10 +72,10 @@ from methods.induced_persona import render_personal_context
 from training_backends import LlamaFactoryTrainingBackend, TinkerBackend, to_tinker_conversation
 
 
-def _annotation(index: int, label: str = "yes") -> Annotation:
+def _annotation(index: int, label: str = "yes", persona: str = "automation_first") -> Annotation:
     return Annotation(
-        id=f"automation_first:train:{index:06d}",
-        persona="automation_first",
+        id=f"{persona}:train:{index:06d}",
+        persona=persona,
         split="train",
         index=index,
         session_id="001",
@@ -111,6 +111,33 @@ def test_metrics_report_parse_coverage_and_strict_accuracy() -> None:
     assert metrics.strict_accuracy == 0.5
     assert metrics.parse_coverage == 0.5
     assert metrics.parse_failures == 1
+
+
+def test_macro_f1_includes_personas_with_only_misses() -> None:
+    hit = _record(_annotation(0, persona="eager_handson"), '{"need_support":"yes"}')
+    examples = [_annotation(i) for i in range(3)]
+    misses = [_record(example, '{"need_support":"no"}') for example in examples]
+
+    before = compute_metrics([hit, *misses])
+    assert before.by_persona["automation_first"].precision is None
+    assert before.by_persona["automation_first"].f1 == 0.0
+    assert before.to_dict()["macro_persona"]["f1"] == 0.5
+
+    corrected = _record(examples[0], '{"need_support":"yes"}')
+    after = compute_metrics([hit, corrected, *misses[1:]])
+    assert after.to_dict()["macro_persona"]["f1"] == 0.75
+
+
+def test_f1_distinguishes_false_alarms_from_no_positives() -> None:
+    negative = _annotation(0, "no")
+    false_alarm = _record(negative, '{"need_support":"yes"}')
+    metrics = compute_metrics([false_alarm]).overall
+    assert metrics.recall is None
+    assert metrics.f1 == 0.0
+
+    correct = _record(negative, '{"need_support":"no"}')
+    assert compute_metrics([correct]).overall.f1 is None
+    assert compute_metrics([_record(_annotation(1), "not json")]).overall.f1 is None
 
 
 def test_personal_context_excludes_leaky_fields() -> None:
