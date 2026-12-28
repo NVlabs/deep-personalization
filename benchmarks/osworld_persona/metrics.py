@@ -141,7 +141,8 @@ def _binary_metrics(records: list[PredictionRecord]) -> BinaryMetrics:
     precision = tp / (tp + fp) if tp + fp else None
     recall = tp / (tp + fn) if tp + fn else None
     if precision is None or recall is None:
-        f1 = None
+        # F1 is undefined only when neither the labels nor the predictions have positives.
+        f1 = 0.0 if fp or fn else None
     elif precision + recall:
         f1 = 2 * precision * recall / (precision + recall)
     else:
